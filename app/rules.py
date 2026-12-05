@@ -121,9 +121,9 @@ class Rule:
         cutoff = now - self.window_seconds
         self.events = [e for e in self.events if e.received_at >= cutoff]
 
-    def fingerprint(self) -> str:
+    def fingerprint(self, events: list[Event] | None = None) -> str:
         """Hash der aktuellen Match-Events, für Idempotenz-Check."""
-        parts = sorted(f"{e.topic}:{e.received_at:.0f}" for e in self.events)
+        parts = sorted(f"{e.topic}:{e.received_at:.0f}" for e in (self.events if events is None else events))
         return hashlib.sha256("|".join(parts).encode()).hexdigest()[:12]
 
 
@@ -237,13 +237,19 @@ class RuleEngine:
                     continue
             rule.prune(now)
             rule.events.append(Event(topic=topic, payload=payload, received_at=now))
-            if len(rule.events) < rule.min_events:
+            key = rule.cooldown_key(payload)
+            # Mit Subjekt-Schluessel zaehlt min_events je Subjekt: vier Dienste mit
+            # je einem unhealthy sind kein Flapping des vierten.
+            if key:
+                eigene = [e for e in rule.events if rule.cooldown_key(e.payload) == key]
+            else:
+                eigene = rule.events
+            if len(eigene) < rule.min_events:
                 continue
-            fingerprint = rule.fingerprint()
+            fingerprint = rule.fingerprint(eigene)
             if self._last_fingerprints.get(rule.id) == fingerprint:
                 continue
             self._last_fingerprints[rule.id] = fingerprint
-            key = rule.cooldown_key(payload)
             cooldown = rule.cooldown_fuer(payload)
             if cooldown > 0:
                 rule.prune_cooldowns(now)
