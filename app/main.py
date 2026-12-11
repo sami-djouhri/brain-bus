@@ -38,6 +38,7 @@ _ntfy: NtfyClient | None = None
 _irc: IrcClient | None = None
 _reasoning_tasks: set[asyncio.Task[None]] = set()
 _expire_task: asyncio.Task[None] | None = None
+SHUTDOWN_WARTEN_S = 25
 
 
 def get_engine() -> RuleEngine:
@@ -46,11 +47,19 @@ def get_engine() -> RuleEngine:
     return _engine
 
 
-def _spawn_reasoning(rule, fingerprint: str, trigger_event=None) -> None:
+async def _reasoning_mit_log(rule, fingerprint: str, trigger_event, unterdrueckt) -> None:
+    """Eine Ausnahme in der Task ging bisher still verloren, samt Meldung."""
+    try:
+        await run_reasoning(rule, fingerprint, _llm, _ntfy, _irc, trigger_event, unterdrueckt)
+    except Exception:
+        log.exception("brain.reasoning.failed", rule_id=rule.id, fingerprint=fingerprint)
+
+
+def _spawn_reasoning(rule, fingerprint: str, trigger_event=None, unterdrueckt=None) -> None:
     if not settings.llm_enabled or _llm is None:
         return
     task = asyncio.create_task(
-        run_reasoning(rule, fingerprint, _llm, _ntfy, _irc, trigger_event),
+        _reasoning_mit_log(rule, fingerprint, trigger_event, unterdrueckt),
         name=f"reasoning-{rule.id}-{fingerprint}",
     )
     _reasoning_tasks.add(task)
@@ -104,7 +113,7 @@ async def lifespan(app: FastAPI):
             # Das ausloesende Ereignis wandert als Wert mit in die Async-Task.
             # rule.trigger_event steht hier noch fest (die Schleife laeuft synchron
             # bis zum ersten await); in der Task waere es laengst ueberschrieben.
-            _spawn_reasoning(rule, fingerprint, rule.trigger_event)
+            _spawn_reasoning(rule, fingerprint, rule.trigger_event, rule.suppressed_at_last_fire)
             asyncio.create_task(events.emit(
                 event_type="alert.created",
                 summary=f"{rule.id} on {topic}",
@@ -131,9 +140,14 @@ async def lifespan(app: FastAPI):
 
     yield
 
-    # Wait briefly for in-flight reasoning (best-effort).
+    # Laufende Meldungen abwarten. Eine braucht mit LLM bis 3 min; mehr als
+    # SHUTDOWN_WARTEN_S laesst Docker nicht zu (stop_grace_period in compose).
+    # Was dann noch offen ist, wird namentlich geloggt statt still verworfen.
     if _reasoning_tasks:
-        await asyncio.wait(list(_reasoning_tasks), timeout=5)
+        _, offen = await asyncio.wait(list(_reasoning_tasks), timeout=SHUTDOWN_WARTEN_S)
+        if offen:
+            log.warning("brain-bus.shutdown.meldungen_verworfen",
+                        anzahl=len(offen), tasks=sorted(t.get_name() for t in offen))
     if _expire_task:
         _expire_task.cancel()
         try:

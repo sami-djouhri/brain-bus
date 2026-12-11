@@ -47,10 +47,13 @@ def _priority_rank(value: str) -> int:
     return 0
 
 
-def _event_priority(rule: Rule) -> str | None:
-    if not rule.events:
+def _event_priority(rule: Rule, event: Event | None = None) -> str | None:
+    """Eskalation aus dem AUSLOESENDEN Ereignis. Mit events[-1] bestimmte ein
+    spaeter eingetroffenes Ereignis eines anderen Subjekts Prioritaet und damit,
+    ob eine Meldung ohne ntfy.topic ueberhaupt zugestellt wird."""
+    latest = event or (rule.events[-1] if rule.events else None)
+    if latest is None:
         return None
-    latest = rule.events[-1]
     impacted = _safe_resolve_services(latest.topic, latest.payload or {})
     if any(service.criticality == "high" for service in impacted):
         return "critical"
@@ -140,19 +143,18 @@ def _kurz_id(event: Event | None) -> str:
 
 def _effective_ntfy(rule: Rule, event: Event | None = None) -> dict[str, Any]:
     ntfy = dict(rule.ntfy or {})
+    event = event or (rule.events[-1] if rule.events else None)
     if rule.rueckfall:
-        event = event or (rule.events[-1] if rule.events else None)
         kanal = _rueckfall_kanal(event.payload or {}) if event else None
         if kanal:
             ntfy["topic"], ntfy["priority"] = _KANAL[kanal]
-    escalated_priority = _event_priority(rule)
+    escalated_priority = _event_priority(rule, event)
     if escalated_priority and _priority_rank(escalated_priority) > _priority_rank(ntfy.get("priority", "")):
         ntfy["priority"] = escalated_priority
     # Stufe (config/stufen.yaml): nur "jetzt" geht ans Telefon. heute und
     # pflege landen wie eine stummgeschaltete Art auf host-stumm, also in der
     # Meldungszentrale, und bekommen damit auch keine KI-Deutung (low).
     if ntfy.get("topic") in stufen.GEREGELTE_KANAELE:
-        event = event or (rule.events[-1] if rule.events else None)
         stufe = stufen.stufe_fuer(rule.id, ntfy["topic"], event.topic if event else "",
                                   (event.payload or {}) if event else {})
         if stufe != "jetzt":
@@ -306,8 +308,13 @@ async def run_reasoning(
     ntfy: NtfyClient | None = None,
     irc: IrcClient | None = None,
     trigger_event: Event | None = None,
+    unterdrueckt: int | None = None,
 ) -> None:
     """Async-Enrichment: Diagnose → Reasoning → Decide → Action-Dispatch.
+
+    `unterdrueckt` ist der Stand von `rule.suppressed_at_last_fire` beim
+    Ausloesen, als Wert mitgegeben: feuert waehrenddessen ein anderes Subjekt,
+    ueberschreibt es das Feld, und die Meldung nennte dessen Zahl.
 
     `trigger_event` ist das Ereignis, das diese Meldung ausgeloest hat. Es wird
     mitgegeben statt hier aus rule.events gelesen: zwischen Ausloesen und diesem
@@ -316,6 +323,8 @@ async def run_reasoning(
     """
     event = trigger_event or (rule.events[-1] if rule.events else None)
     last_event_payload = _contextualize_payload(event.topic, event.payload or {}) if event else {}
+    if unterdrueckt is None:
+        unterdrueckt = rule.suppressed_at_last_fire
 
     # Stufe 8b: Diagnose-Kaskade (parallel risk:low Tools).
     diag_results = await diagnose.run_for_rule(
@@ -386,10 +395,10 @@ async def run_reasoning(
         if reasoning_text:
             body_parts.append("\nEinschaetzung (KI): " + reasoning_text)
         meta = f"Events: {len(rule.events)}, Quelle: {result.get('source')}"
-        if rule.suppressed_at_last_fire:
+        if unterdrueckt:
             # Der Cooldown verschluckt Wiederholungen, aber nicht spurlos.
             # Ohne diese Zeile sieht eine gedaempfte Dauerstoerung aus wie ein Einzelfall.
-            meta += f", +{rule.suppressed_at_last_fire} gleichartige unterdrueckt"
+            meta += f", +{unterdrueckt} gleichartige unterdrueckt"
         body_parts.append(f"\n_{meta}_")
         message = "\n".join(p for p in body_parts if p).strip()
         if ntfy is not None:
@@ -418,8 +427,8 @@ async def run_reasoning(
             zeile += f" | Erster Schritt: {erster_schritt}"
         if reasoning_text:
             zeile += f" | Einschaetzung (KI): {reasoning_text}"
-        if rule.suppressed_at_last_fire:
-            zeile += f" | +{rule.suppressed_at_last_fire} gleichartige unterdrueckt"
+        if unterdrueckt:
+            zeile += f" | +{unterdrueckt} gleichartige unterdrueckt"
         await irc.melde(text=zeile, dringlichkeit=priority or "info")
 
     # Stufe 8b: Decide-Gate nur wenn Action risk:med/high ODER Diagnose-Daten

@@ -52,7 +52,10 @@ def alarmname(topic: str, payload: dict[str, Any]) -> str:
 
 
 def ist_kritisch(payload: dict[str, Any]) -> bool:
-    schwere = payload.get("severity") or (payload.get("labels") or {}).get("severity")
+    labels = payload.get("labels")
+    # labels kommt nicht immer als Objekt (auch als Liste gesehen); die Ausnahme
+    # verlor sonst die ganze Meldung in der Reasoning-Task.
+    schwere = payload.get("severity") or (labels.get("severity") if isinstance(labels, dict) else None)
     return str(schwere or "").lower() == "critical"
 
 

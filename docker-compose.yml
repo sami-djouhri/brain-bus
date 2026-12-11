@@ -4,6 +4,8 @@ services:
     image: homelab/brain-bus:local
     container_name: brain-bus
     restart: unless-stopped
+    # Laufende Meldungen bekommen beim Stoppen 25 s (SHUTDOWN_WARTEN_S in app/main.py).
+    stop_grace_period: 30s
     mem_limit: 256m
     cap_drop:
       - ALL

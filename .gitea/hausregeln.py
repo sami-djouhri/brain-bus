@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Hausregeln als Pruefung: die still scheiternden Fallen aus der die Projektregeln.
+"""Hausregeln als Pruefung: die still scheiternden Fallen aus den Projektregeln.
 
 hausregeln: datei-ausnehmen (diese Datei nennt die Muster, die sie sucht)
 
 Warum eine Pruefung und keine Zeile im Text. Jede Regel hier steht seit einem
-Vorfall in der die Projektregeln, und jede ist von der Art, die beim Lesen richtig
+Vorfall in den Projektregeln, und jede ist von der Art, die beim Lesen richtig
 aussieht und im Betrieb nichts tut: eine DOCKER-USER-Regel mit `--dport` sieht nie
 ein Paket, `rsync --exclude='.env'` schuetzt bei `--delete` nicht, eine Gatus-
 Bedingung ohne `[CONNECTED]` ist gruen ohne Antwort. Ein Text, den man beim
