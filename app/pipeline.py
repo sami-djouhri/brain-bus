@@ -19,7 +19,7 @@ from app import actions, db, decide, diagnose, stufen, tool_runner, verlauf
 from app.llm_client import LLMClient
 from app.logging_config import get_logger
 from app.mqtt import publisher
-from app.notify import IrcClient, NtfyClient
+from app.notify import NtfyClient
 from app.registry import resolve_services
 from app.rules import Event, Rule, rueckfall_annotation
 
@@ -98,7 +98,7 @@ def _rueckfall_kanal(payload: dict[str, Any]) -> str | None:
 
 
 def _meldename(rule: Rule, event: Event | None = None) -> str:
-    """Name in Titel und IRC: die Regel-ID, bei der Auffangregel der Alarmname."""
+    """Name im Titel: die Regel-ID, bei der Auffangregel der Alarmname."""
     if rule.rueckfall and event is not None:
         labels = (event.payload or {}).get("labels") or {}
         name = labels.get("alertname") if isinstance(labels, dict) else None
@@ -306,7 +306,6 @@ async def run_reasoning(
     fingerprint: str,
     llm: LLMClient,
     ntfy: NtfyClient | None = None,
-    irc: IrcClient | None = None,
     trigger_event: Event | None = None,
     unterdrueckt: int | None = None,
 ) -> None:
@@ -413,23 +412,6 @@ async def run_reasoning(
                 click=(f"{TARDIS_ALARM_URL}{kid}" if kid and TARDIS_ALARM_URL
                        else str(effective.get("click") or "")),
             )
-
-    # IRC bekommt ALLES, auch das, was weder ein Topic hat noch die Discord-Schwelle
-    # reisst. Das ist der Punkt des Kanals: er draengelt nicht, also kostet
-    # Vollstaendigkeit dort nichts. Was hier fehlt, fehlt spaeter beim Nachlesen.
-    # Eine Zeile statt eines Blocks, weil IRC zeilenweise gelesen wird.
-    if irc is not None:
-        hinweis = _render_hint(rule, event) or _meldename(rule, event)
-        kid = _kurz_id(event)
-        zeile = f"{kid + ' ' if kid else ''}{_meldename(rule, event)}: {hinweis}"
-        erster_schritt = _render_triage_feld(rule, "erster_schritt", event)
-        if erster_schritt:
-            zeile += f" | Erster Schritt: {erster_schritt}"
-        if reasoning_text:
-            zeile += f" | Einschaetzung (KI): {reasoning_text}"
-        if unterdrueckt:
-            zeile += f" | +{unterdrueckt} gleichartige unterdrueckt"
-        await irc.melde(text=zeile, dringlichkeit=priority or "info")
 
     # Stufe 8b: Decide-Gate nur wenn Action risk:med/high ODER Diagnose-Daten
     # vorliegen. Reine risk:low Auto-Actions ohne Diagnose laufen weiter

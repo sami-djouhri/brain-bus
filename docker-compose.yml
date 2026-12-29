@@ -29,15 +29,13 @@ services:
       HEALTH_DB_PATH: /data/brain.db
       BRAIN_RULES_PATH: /app/config/rules.yaml
       NTFY_URL: http://ntfy
-      IRC_POSTEN_URL: ""
-      IRC_POSTEN_TOKEN_FILE: /run/secrets/irc_posten_token
       NTFY_DEFAULT_TOPIC: host-critical
       OBSIDIAN_URL: https://192.0.2.10:8766
       REGISTRY_PATH: /app/shared/platform-registry.json
       LLM_ENABLED: "true"
       LLM_GATEWAY_URL: "https://192.0.2.10:8481/v1"
       LLM_GATEWAY_MODEL: "Qwen3.5-4B-Q4_K_M.gguf"
-      LLM_DIRECT_URL: "http://192.0.2.10:8081/v1"
+      LLM_DIRECT_URL: "https://192.0.2.10:8481/v1"
       LLM_DIRECT_MODEL: "Qwen3.5-4B-Q4_K_M.gguf"
       LLM_GATEWAY_TOKEN_FILE: /run/secrets/gateway_token
       LLM_FALLBACK_URL: ""
@@ -54,7 +52,6 @@ services:
       - ./secrets/ha_token:/run/secrets/ha_token:ro
       - ./secrets/brain_callback_secret:/run/secrets/brain_callback_secret:ro
       - ./secrets/ntfy_token:/run/secrets/ntfy_token:ro
-      - ./secrets/irc_posten_token:/run/secrets/irc_posten_token:ro
       - ./secrets/docker_api_key:/run/secrets/docker_api_key:ro
     networks:
       - cc-core

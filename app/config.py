@@ -45,10 +45,6 @@ class Settings(BaseSettings):
     ntfy_token_file: str | None = "/run/secrets/ntfy_token"
     ntfy_default_topic: str = "host-critical"
 
-    # Dritter Weg: der interne IRC-Server (irc-posten auf node1). Leere URL =
-    # abgeschaltet. Bekommt bewusst ALLE Meldungen, nicht nur die lauten.
-    irc_posten_url: str | None = None
-    irc_posten_token_file: str | None = "/run/secrets/irc_posten_token"
     registry_path: str = "/app/shared/platform-registry.json"
 
     # Event Spine (life-ops-api). Leer = Event-Producer deaktiviert.

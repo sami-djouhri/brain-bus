@@ -19,7 +19,7 @@ from app import events, health
 from app.logging_config import configure_logging, get_logger
 from app.mqtt import publisher
 from app.mqtt_subscriber import subscriber
-from app.notify import IrcClient, NtfyClient
+from app.notify import NtfyClient
 from app.pipeline import publish_suggestion, run_reasoning
 from app.registry import get_service, load_registry
 from app.rules import RuleEngine, load_rules
@@ -35,7 +35,6 @@ SECRETS_DIR = Path("/run/secrets")
 _engine: RuleEngine | None = None
 _llm: LLMClient | None = None
 _ntfy: NtfyClient | None = None
-_irc: IrcClient | None = None
 _reasoning_tasks: set[asyncio.Task[None]] = set()
 _expire_task: asyncio.Task[None] | None = None
 SHUTDOWN_WARTEN_S = 25
@@ -50,7 +49,7 @@ def get_engine() -> RuleEngine:
 async def _reasoning_mit_log(rule, fingerprint: str, trigger_event, unterdrueckt) -> None:
     """Eine Ausnahme in der Task ging bisher still verloren, samt Meldung."""
     try:
-        await run_reasoning(rule, fingerprint, _llm, _ntfy, _irc, trigger_event, unterdrueckt)
+        await run_reasoning(rule, fingerprint, _llm, _ntfy, trigger_event, unterdrueckt)
     except Exception:
         log.exception("brain.reasoning.failed", rule_id=rule.id, fingerprint=fingerprint)
 
@@ -68,7 +67,7 @@ def _spawn_reasoning(rule, fingerprint: str, trigger_event=None, unterdrueckt=No
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _engine, _llm, _ntfy, _irc
+    global _engine, _llm, _ntfy
     log.info("brain-bus.startup", version=settings.service_version)
 
     # Stufe 8a: DB + Secrets + Tool-Registry vor allem anderen.
@@ -95,13 +94,6 @@ async def lifespan(app: FastAPI):
             default_topic=settings.ntfy_default_topic,
         )
         log.info("ntfy.configured", url=settings.ntfy_url, default_topic=settings.ntfy_default_topic)
-
-    if settings.irc_posten_url:
-        _irc = IrcClient(
-            settings.irc_posten_url,
-            token_file=settings.irc_posten_token_file,
-        )
-        log.info("irc.configured", url=settings.irc_posten_url)
 
     async def handle_event(topic: str, payload: dict[str, Any], meta: dict[str, Any]) -> None:
         assert _engine is not None
